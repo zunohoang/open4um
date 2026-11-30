@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { isAxiosError } from 'axios'
 import { useNavigate } from 'react-router-dom'
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { authApi } from '@/features/auth/api/auth.api'
@@ -20,7 +21,13 @@ export const useLogoutConfirm = () => {
     const { refreshToken, clearSession } = useAuthStore.getState()
     try {
       if (beforeLeave && !(await beforeLeave(keepDraftOnly))) return
-      if (refreshToken) await authApi.logout(refreshToken)
+      if (refreshToken) {
+        try {
+          await authApi.logout(refreshToken)
+        } catch (error) {
+          if (!isAxiosError(error) || error.response) throw error
+        }
+      }
       setOpen(false)
       clearSession()
       navigate('/', { replace: true })
