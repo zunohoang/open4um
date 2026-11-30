@@ -1,3 +1,4 @@
+import { getLectureAccess } from '@/utils/lectureAccess'
 import { AppError } from '@/utils/AppError'
 import { externalizeImages } from '@/utils/lectureImages'
 import {
@@ -58,7 +59,11 @@ async function undoAiWrite(
   before: LectureDocument | null,
   fields: string[]
 ) {
-  const identity = { _id: written._id, userId: written.userId, deletedAt: null }
+  const identity = {
+    _id: written._id,
+    userId: written.userId,
+    deletedAt: null
+  }
   const guard = {
     ...identity,
     ...getRevisionFilter(written.revision ?? 0),
@@ -149,7 +154,7 @@ export const generateOutline = async (
   signal?: AbortSignal
 ) => {
   const existingLecture = options?.lectureId
-    ? await getLecture(userId, options.lectureId)
+    ? await findOwnedLecture(userId, options.lectureId)
     : null
   signal?.throwIfAborted()
   const user = await UserModel.findById(userId)
@@ -275,7 +280,7 @@ export const createLecture = async (
   signal?: AbortSignal
 ) => {
   const existingLecture = data.lectureId
-    ? await getLecture(userId, data.lectureId)
+    ? await findOwnedLecture(userId, data.lectureId)
     : null
   const folderId = data.folderId ?? existingLecture?.folderId ?? null
   if (folderId && !(await FolderModel.exists({ _id: folderId, userId })))
@@ -504,7 +509,16 @@ const findOwnedLecture = async (userId: string, id: string) => {
 export { uploadImage, getImage } from '@/lib/storage'
 
 export const getLecture = async (userId: string, id: string) => {
-  const lecture = await findOwnedLecture(userId, id)
+  if (!isValidObjectId(id)) throw new AppError('Mã bài giảng không hợp lệ', 400)
+  const lecture = await LectureModel.findOne({
+    _id: id,
+    $or: [{ userId }, { 'sharedWith.userId': userId }]
+  })
+  if (!lecture) {
+    if (await LectureModel.exists({ _id: id }))
+      throw new AppError('Bạn không có quyền truy cập bài giảng này', 403)
+    throw new AppError('Không tìm thấy bài giảng', 404)
+  }
   if (lecture.deletedAt) throw new AppError('Bài giảng đã bị xóa', 404)
   return lecture
 }
@@ -524,6 +538,11 @@ export const updateLecture = async (
   }
 ) => {
   const lecture = await getLecture(userId, id)
+  const access = getLectureAccess(lecture, userId)
+  if (access === 'viewer' || !access)
+    throw new AppError('Bạn chỉ có quyền xem bài giảng này', 403)
+  if (access !== 'owner' && data.folderId !== undefined)
+    throw new AppError('Chỉ chủ sở hữu được di chuyển bài giảng', 403)
 
   if (data.folderId) {
     const folder = await FolderModel.findOne({ _id: data.folderId, userId })
@@ -535,7 +554,14 @@ export const updateLecture = async (
     await externalizeImages(userId, [changes.slides, changes.aiChatHistory])
   const filter: Record<string, unknown> = {
     _id: lecture._id,
-    userId,
+    $and: [
+      {
+        $or: [
+          { userId },
+          { sharedWith: { $elemMatch: { userId, role: 'editor' } } }
+        ]
+      }
+    ],
     deletedAt: null
   }
   if (revision !== undefined) {
@@ -561,20 +587,25 @@ export const updateLecture = async (
 }
 
 export const duplicateLecture = async (userId: string, id: string) => {
-  const source = await getLecture(userId, id)
+  const source = await findOwnedLecture(userId, id)
+  if (source.deletedAt) throw new AppError('Bài giảng đã bị xóa', 404)
   const slides = JSON.parse(JSON.stringify(source.slides)) as Array<
     Record<string, unknown>
   >
   const clonedSlides = slides.map((slide) => {
+    const copiedId = `slide-${crypto.randomUUID()}`
     const components = Array.isArray(slide.components)
       ? (slide.components as Array<Record<string, unknown>>).map((comp) => ({
           ...comp,
-          id: `comp-${crypto.randomUUID()}`
+          id:
+            slide.id && String(comp.id).includes(String(slide.id))
+              ? String(comp.id).replaceAll(String(slide.id), copiedId)
+              : `${comp.type === 'shape' ? 'shape' : 'comp'}-${crypto.randomUUID()}`
         }))
       : slide.components
     return {
       ...slide,
-      id: `slide-${crypto.randomUUID()}`,
+      id: copiedId,
       ...(components !== undefined ? { components } : {})
     }
   })
@@ -640,7 +671,9 @@ export const aiChatInEditor = async (
   },
   signal?: AbortSignal
 ) => {
-  const lecture = await findOwnedLecture(userId, lectureId)
+  const lecture = await getLecture(userId, lectureId)
+  if (getLectureAccess(lecture, userId) === 'viewer')
+    throw new AppError('Bạn chỉ có quyền xem bài giảng này', 403)
   if (lecture.deletedAt) throw new AppError('Bài giảng đã bị xóa', 404)
 
   const config = await getCreditConfig()
@@ -699,6 +732,7 @@ export const aiChatInEditor = async (
       bullets: readableSlide.bullets,
       layout: String(slide.layout || slide.contentLayout || 'standard'),
       contentItems: readableSlide.contentItems,
+      components: Array.isArray(slide.components) ? slide.components : [],
       visibleText: readableSlide.visibleText
     }
   })
@@ -923,7 +957,14 @@ export const aiChatInEditor = async (
     saved = await LectureModel.findOneAndUpdate(
       {
         _id: lecture._id,
-        userId,
+        $and: [
+          {
+            $or: [
+              { userId },
+              { sharedWith: { $elemMatch: { userId, role: 'editor' } } }
+            ]
+          }
+        ],
         deletedAt: null,
         ...getRevisionFilter(lecture.revision ?? 0),
         updatedAt: lecture.updatedAt,
@@ -978,4 +1019,81 @@ export const aiChatInEditor = async (
     creditSpent,
     creditBalance
   }
+}
+
+export const listSharedLectures = async (userId: string) => {
+  const lectures = await LectureModel.find({
+    'sharedWith.userId': userId,
+    deletedAt: null
+  })
+    .select('_id userId title theme createdAt updatedAt sharedWith')
+    .sort({ updatedAt: -1 })
+    .lean()
+  return lectures.map((lecture) => ({
+    _id: lecture._id,
+    title: lecture.title,
+    access: getLectureAccess(lecture, userId)
+  }))
+}
+
+export const listLectureShares = async (userId: string, id: string) => {
+  const lecture = await findOwnedLecture(userId, id)
+  if (lecture.deletedAt) throw new AppError('Bài giảng đã bị xóa', 404)
+  const users = await UserModel.find({
+    _id: { $in: lecture.sharedWith.map((share) => share.userId) }
+  })
+    .select('_id email name')
+    .lean()
+  return lecture.sharedWith.map((share) => ({
+    userId: String(share.userId),
+    role: share.role,
+    email:
+      users.find((user) => String(user._id) === String(share.userId))?.email ??
+      '',
+    addedAt: share.addedAt
+  }))
+}
+
+export const shareLecture = async (
+  userId: string,
+  id: string,
+  email: string,
+  role: 'viewer' | 'editor'
+) => {
+  const lecture = await findOwnedLecture(userId, id)
+  if (lecture.deletedAt) throw new AppError('Bài giảng đã bị xóa', 404)
+  const target = await UserModel.findOne({ email })
+  if (!target) throw new AppError('Không tìm thấy người dùng', 404)
+  if (String(target._id) === userId)
+    throw new AppError('Bạn đã là chủ sở hữu bài giảng', 400)
+  // Update an existing share atomically, or append it while guarding against duplicates.
+  const updated = await LectureModel.updateOne(
+    { _id: id, userId, 'sharedWith.userId': target._id },
+    { $set: { 'sharedWith.$.role': role } }
+  )
+  if (!updated.matchedCount)
+    await LectureModel.updateOne(
+      { _id: id, userId, 'sharedWith.userId': { $ne: target._id } },
+      {
+        $push: {
+          sharedWith: { userId: target._id, role, addedAt: new Date() }
+        }
+      }
+    )
+  return listLectureShares(userId, id)
+}
+
+export const removeLectureShare = async (
+  userId: string,
+  id: string,
+  targetUserId: string
+) => {
+  if (!isValidObjectId(targetUserId))
+    throw new AppError('Mã người dùng không hợp lệ', 400)
+  await findOwnedLecture(userId, id)
+  await LectureModel.updateOne(
+    { _id: id, userId },
+    { $pull: { sharedWith: { userId: targetUserId } } }
+  )
+  return listLectureShares(userId, id)
 }

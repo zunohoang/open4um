@@ -1,22 +1,25 @@
 import type { Lecture } from '@/lib/types'
+import { useAuthStore } from '@/features/auth/store/auth.store'
 
 const OFFLINE_DRAFT_PREFIX = 'abslider_offline_draft_'
 
 export interface OfflineDraft {
   lecture: Lecture
   savedAt: string
+  savedBy?: string
 }
 
 /**
  * Lưu bản nháp bài giảng vào localStorage khi mất kết nối mạng
  */
 export const saveOfflineDraft = (lecture: Lecture): boolean => {
-  if (!lecture?._id) return false
+  if (!lecture?._id || lecture.access === 'viewer') return false
   try {
     const offlineLecture = { ...lecture }
     delete offlineLecture.aiChatHistory
     const draft: OfflineDraft = {
       lecture: offlineLecture,
+      savedBy: useAuthStore.getState().user?.id,
       savedAt: new Date().toISOString()
     }
     localStorage.setItem(
@@ -43,7 +46,8 @@ export const getOfflineDraft = (
     if (!raw) return null
     const draft = JSON.parse(raw) as OfflineDraft
     if (draft?.lecture?._id !== lectureId) return null
-    if (userId && draft.lecture.userId !== userId) return null
+    if (userId && (draft.savedBy ?? draft.lecture.userId) !== userId)
+      return null
     // Keep old slide drafts, but never restore their cached chat.
     if ('aiChatHistory' in draft.lecture) {
       delete draft.lecture.aiChatHistory

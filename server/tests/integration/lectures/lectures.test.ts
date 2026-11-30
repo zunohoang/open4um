@@ -18,7 +18,13 @@ describe('Integration Tests — Lectures (/api/v1/lectures)', () => {
     })
     const userId = user._id.toString()
     const userToken = jwt.sign(
-      { id: userId, role: user.role, type: 'access' },
+      {
+        id: userId,
+        role: user.role,
+        type: 'access',
+        sessionId: crypto.randomUUID(),
+        tokenVersion: user.tokenVersion ?? 0
+      },
       process.env.JWT_SECRET!
     )
     return { user, userId, userToken }
@@ -238,6 +244,157 @@ describe('Integration Tests — Lectures (/api/v1/lectures)', () => {
 
       const lectureInDb = await LectureModel.findById(lectureB._id)
       expect(lectureInDb).not.toBeNull()
+    })
+  })
+  describe('Sharing permissions', () => {
+    it('concurrent saves with the same revision cannot overwrite each other', async () => {
+      const owner = await createTestUser()
+      const lecture = await LectureModel.create({
+        userId: owner.userId,
+        title: 'Original',
+        slides: []
+      })
+      const save = (title: string) =>
+        request(app)
+          .patch(`/api/v1/lectures/${lecture._id}/autosave`)
+          .set('Authorization', `Bearer ${owner.userToken}`)
+          .send({ revision: 0, title })
+      const responses = await Promise.all([save('First'), save('Second')])
+      expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 409
+      ])
+      const saved = await LectureModel.findById(lecture._id)
+      expect(saved?.revision).toBe(1)
+      expect(saved?.title).toBe(
+        responses.find((response) => response.status === 200)!.body.data.lecture
+          .title
+      )
+    })
+    it('editor cannot grant permissions or change the owner through autosave', async () => {
+      const owner = await createTestUser(),
+        editor = await createTestUser(),
+        stranger = await createTestUser()
+      const lecture = await LectureModel.create({
+        userId: owner.userId,
+        title: 'Original',
+        sharedWith: [{ userId: editor.userId, role: 'editor' }]
+      })
+      const url = `/api/v1/lectures/${lecture._id}`
+      const auth = `Bearer ${editor.userToken}`
+      await request(app)
+        .get(`${url}/shares`)
+        .set('Authorization', auth)
+        .expect(403)
+      await request(app)
+        .post(`${url}/shares`)
+        .set('Authorization', auth)
+        .send({ email: stranger.user.email, role: 'editor' })
+        .expect(403)
+      await request(app)
+        .patch(`${url}/autosave`)
+        .set('Authorization', auth)
+        .send({
+          revision: 0,
+          title: 'Allowed edit',
+          userId: editor.userId,
+          sharedWith: [{ userId: stranger.userId, role: 'editor' }],
+          access: 'owner'
+        })
+        .expect(200)
+      const saved = await LectureModel.findById(lecture._id)
+      expect(String(saved?.userId)).toBe(owner.userId)
+      expect(saved?.sharedWith.map((share) => String(share.userId))).toEqual([
+        editor.userId
+      ])
+      await request(app)
+        .get(url)
+        .set('Authorization', `Bearer ${stranger.userToken}`)
+        .expect(403)
+    })
+    it('trashed lectures do not remain readable or appear in the shared library', async () => {
+      const owner = await createTestUser(),
+        viewer = await createTestUser()
+      const lecture = await LectureModel.create({
+        userId: owner.userId,
+        title: 'Trashed',
+        deletedAt: new Date(),
+        sharedWith: [{ userId: viewer.userId, role: 'viewer' }]
+      })
+      const auth = `Bearer ${viewer.userToken}`
+      await request(app)
+        .get(`/api/v1/lectures/${lecture._id}`)
+        .set('Authorization', auth)
+        .expect(404)
+      const shared = await request(app)
+        .get('/api/v1/lectures/shared-with-me')
+        .set('Authorization', auth)
+        .expect(200)
+      expect(shared.body.data).toEqual([])
+    })
+    it('owner shares, viewer cannot write, editor can save, revocation removes access', async () => {
+      const owner = await createTestUser()
+      const guest = await createTestUser()
+      const lecture = await LectureModel.create({
+        userId: owner.userId,
+        title: 'Shared lecture',
+        slides: [{ id: 's1', title: 'Original' }]
+      })
+      const url = `/api/v1/lectures/${lecture._id}`
+      const asOwner = `Bearer ${owner.userToken}`
+      const asGuest = `Bearer ${guest.userToken}`
+      await request(app).get(url).set('Authorization', asGuest).expect(403)
+      await request(app)
+        .post(`${url}/shares`)
+        .set('Authorization', asOwner)
+        .send({ email: guest.user.email, role: 'viewer' })
+        .expect(200)
+      const shared = await request(app)
+        .get('/api/v1/lectures/shared-with-me')
+        .set('Authorization', asGuest)
+        .expect(200)
+      expect(shared.body.data).toEqual([
+        expect.objectContaining({ _id: String(lecture._id), access: 'viewer' })
+      ])
+      const read = await request(app)
+        .get(url)
+        .set('Authorization', asGuest)
+        .expect(200)
+      expect(read.body.data.access).toBe('viewer')
+      await request(app)
+        .patch(`${url}/autosave`)
+        .set('Authorization', asGuest)
+        .send({ revision: 0, title: 'Forbidden' })
+        .expect(403)
+      await request(app)
+        .post(`${url}/ai-chat`)
+        .set('Authorization', asGuest)
+        .send({ message: 'Viết lại slide' })
+        .expect(403)
+      expect((await LectureModel.findById(lecture._id))?.title).toBe(
+        'Shared lecture'
+      )
+      expect((await UserModel.findById(guest.userId))?.creditBalance).toBe(100)
+      await request(app)
+        .post(`${url}/shares`)
+        .set('Authorization', asOwner)
+        .send({ email: guest.user.email, role: 'editor' })
+        .expect(200)
+      await request(app)
+        .patch(`${url}/autosave`)
+        .set('Authorization', asGuest)
+        .send({ revision: 0, title: 'Edited' })
+        .expect(200)
+      expect((await LectureModel.findById(lecture._id))?.title).toBe('Edited')
+      await request(app)
+        .delete(`${url}/shares/${guest.userId}`)
+        .set('Authorization', asOwner)
+        .expect(200)
+      await request(app).get(url).set('Authorization', asGuest).expect(403)
+      await request(app)
+        .patch(`${url}/autosave`)
+        .set('Authorization', asGuest)
+        .send({ revision: 1, title: 'Revoked' })
+        .expect(403)
     })
   })
 })

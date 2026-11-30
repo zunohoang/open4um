@@ -13,6 +13,14 @@ const lectureSchema = new Schema(
       required: true,
       index: true
     },
+    sharedWith: [
+      {
+        _id: false,
+        userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+        role: { type: String, enum: ['viewer', 'editor'], required: true },
+        addedAt: { type: Date, default: Date.now }
+      }
+    ],
     folderId: {
       type: Schema.Types.ObjectId,
       ref: 'Folder',
@@ -60,6 +68,14 @@ export const LECTURE_QUERY_INDEXES = [
 for (const { fields, name } of LECTURE_QUERY_INDEXES) {
   lectureSchema.index(fields, { name })
 }
+
+export const LECTURE_SHARE_INDEX = {
+  fields: { 'sharedWith.userId': 1, deletedAt: 1 },
+  name: 'lecture_shared_user'
+} as const
+lectureSchema.index(LECTURE_SHARE_INDEX.fields, {
+  name: LECTURE_SHARE_INDEX.name
+})
 
 export type Lecture = InferSchemaType<typeof lectureSchema>
 export type LectureDocument = HydratedDocument<Lecture>

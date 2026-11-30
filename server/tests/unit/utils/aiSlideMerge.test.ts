@@ -1,6 +1,7 @@
 import {
   extractRequestedHintLabel,
   isShortHintAdditionRequest,
+  preserveSlideComponents,
   mergeShortHintIntoSlide
 } from '@/utils/aiSlideMerge'
 
@@ -126,5 +127,79 @@ describe('aiSlideMerge', () => {
         content: 'V1: Gợi ý: Đọc kỹ yêu cầu trước khi trả lời.'
       })
     ])
+  })
+})
+
+describe('preserveSlideComponents', () => {
+  it('keeps rich text formatting of unchanged text without sharing mutable objects', () => {
+    const original = {
+      id: 'title-s',
+      type: 'title',
+      content: 'Original text',
+      textFormats: [
+        { start: 0, end: 8, style: { fontWeight: 'bold', color: '#10b981' } }
+      ]
+    }
+    const result = preserveSlideComponents({ components: [original] }, [
+      { id: 'title-s', type: 'title', content: 'Original text' }
+    ]) as Record<string, unknown>[]
+    expect(result[0].textFormats).toEqual(original.textFormats)
+    expect(result[0].textFormats).not.toBe(original.textFormats)
+  })
+  it('retains images, user shapes, custom text and geometry while updating generated text', () => {
+    const image = {
+      id: 'image-1',
+      type: 'image',
+      content: '/image.png',
+      x: 55,
+      y: 40,
+      width: 35,
+      height: 40,
+      rotation: 10
+    }
+    const shape = { id: 'shape-1', type: 'shape', x: 10, fillColor: '#123456' }
+    const text = { id: 'comp-user', type: 'text', content: 'User note' }
+    const original = {
+      components: [
+        image,
+        shape,
+        text,
+        {
+          id: 'title-slide-1',
+          type: 'title',
+          content: 'Old',
+          x: 12,
+          color: '#abcdef',
+          fontSize: 32
+        }
+      ]
+    }
+    const result = preserveSlideComponents(original, [
+      {
+        id: 'title-slide-1',
+        type: 'title',
+        content: 'New',
+        x: 0,
+        color: '#000000'
+      }
+    ])
+    expect(result).toEqual([
+      expect.objectContaining({
+        content: 'New',
+        x: 12,
+        color: '#abcdef',
+        fontSize: 32
+      }),
+      image,
+      shape,
+      text
+    ])
+    expect(original.components[3].content).toBe('Old')
+  })
+  it('does not duplicate preserved objects', () => {
+    const image = { id: 'image-1', type: 'image', content: '/image.png' }
+    expect(
+      preserveSlideComponents({ components: [image] }, [image])
+    ).toHaveLength(1)
   })
 })

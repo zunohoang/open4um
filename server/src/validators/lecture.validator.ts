@@ -126,3 +126,8 @@ export const aiChatSchema = z.object({
 export const uploadImageSchema = z.object({
   dataUrl: z.string().min(1, 'Dữ liệu ảnh không được để trống')
 })
+
+export const shareLectureSchema = z.object({
+  email: z.string().trim().email('Email không hợp lệ').toLowerCase(),
+  role: z.enum(['viewer', 'editor'])
+})

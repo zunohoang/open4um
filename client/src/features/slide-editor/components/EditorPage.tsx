@@ -47,6 +47,8 @@ import { AiCopilotPanel } from './AiCopilotPanel'
 import { EditorHeader, type SaveStatus } from './EditorHeader'
 import { FloatingContextualToolbar } from './FloatingContextualToolbar'
 import { LeftSidebarRail } from './LeftSidebarRail'
+import { ReadOnlyLectureViewer } from './ReadOnlyLectureViewer'
+import { LectureShareDialog } from '@/features/library/components/LectureShareDialog'
 import { SlideCanvas } from './SlideCanvas'
 import { SlideFilmstrip } from './SlideFilmstrip'
 import { SourceMaterialModal } from './SourceMaterialModal'
@@ -184,6 +186,9 @@ export const EditorPage = ({
     () => initialLecture || lectureFromState || null
   )
   const [pendingDraft, setPendingDraft] = useState<Lecture | null>(null)
+  const [shareOpen, setShareOpen] = useState(false)
+  const [draftSavedAt, setDraftSavedAt] = useState('')
+  const [confirmDraftOverwrite, setConfirmDraftOverwrite] = useState(false)
   const [isLoading, setIsLoading] = useState(!lecture)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [isUnauthorized, setIsUnauthorized] = useState(false)
@@ -275,7 +280,7 @@ export const EditorPage = ({
   // Thực hiện lưu bài giảng: kiểm tra online/offline
   const executeSave = useCallback(
     async (toSave: Lecture, isAuto = false) => {
-      if (saveBlockedRef.current) return false
+      if (toSave.access === 'viewer' || saveBlockedRef.current) return false
       setSaveStatus('saving')
       clearCountdownTimers()
 
@@ -450,6 +455,8 @@ export const EditorPage = ({
       setIsLoading(true)
     }
     setLoadError(null)
+    setPendingDraft(null)
+    setShareOpen(false)
     setIsUnauthorized(false)
     clearHistory()
 
@@ -464,7 +471,10 @@ export const EditorPage = ({
       setSaveError(null)
 
       // Kiểm tra xem có bản nháp offline chưa đồng bộ không
-      const draft = getOfflineDraft(params.id, useAuthStore.getState().user?.id)
+      const draft =
+        loaded.access === 'viewer'
+          ? null
+          : getOfflineDraft(params.id, useAuthStore.getState().user?.id)
       const hasUnsyncedChanges =
         draft &&
         (
@@ -488,8 +498,11 @@ export const EditorPage = ({
           : createWelcomeMessages()
       )
       setSaveStatus('saved')
-      if (draft && hasUnsyncedChanges) setPendingDraft(draft.lecture)
-      else if (draft) clearOfflineDraft(params.id)
+      if (draft && hasUnsyncedChanges) {
+        setPendingDraft(draft.lecture)
+        setDraftSavedAt(draft.savedAt)
+        setConfirmDraftOverwrite(false)
+      } else if (draft) clearOfflineDraft(params.id)
 
       // SRS UC009 bước 7: chọn slide mở gần nhất, nếu không có thì slide đầu tiên
       const savedIndex = Number(
@@ -506,7 +519,8 @@ export const EditorPage = ({
       if (controller.signal.aborted) return
       // SRS UC009 2a: không có quyền truy cập
       if (isAxiosError(err) && err.response?.status === 403) {
-        setIsUnauthorized(true)
+        showToast('Bạn không có quyền truy cập bài giảng này', 'error')
+        navigate('/library', { replace: true })
         return
       }
       // Khi server tắt hoặc offline: thử mở bản nháp offline từ localStorage
@@ -533,6 +547,7 @@ export const EditorPage = ({
     }
   }, [
     params.id,
+    navigate,
     autosaver,
     clearHistory,
     setActiveSlideIndex,
@@ -583,7 +598,7 @@ export const EditorPage = ({
   // Cảnh báo người dùng khi có thay đổi chưa được lưu trước khi đóng tab
   useEffect(() => {
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (saveStatus !== 'saved') {
+      if (lectureRef.current?.access !== 'viewer' && saveStatus !== 'saved') {
         if (lectureRef.current) saveOfflineDraft(lectureRef.current)
         e.preventDefault()
         e.returnValue = ''
@@ -596,6 +611,7 @@ export const EditorPage = ({
   // Cập nhật trạng thái bài giảng và kích hoạt đếm ngược Autosave nếu đang bật
   const mutateLecture = useCallback(
     (next: Lecture, shouldRecordHistory = true) => {
+      if (lectureRef.current?.access === 'viewer') return
       leaveApprovedRef.current = false
       if (shouldRecordHistory && lectureRef.current) {
         recordHistory(lectureRef.current.slides)
@@ -688,6 +704,7 @@ export const EditorPage = ({
   // Lắng nghe phím tắt toàn cục (Ctrl+Z, Ctrl+Y, Ctrl+S)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (lectureRef.current?.access === 'viewer') return
       // Bỏ qua nếu bộ gõ tiếng Việt / IME đang trong giai đoạn kết hợp ký tự
       if (
         e.isComposing ||
@@ -1144,6 +1161,7 @@ export const EditorPage = ({
   // SRS UC012 7b-7d / UC015: Delete xóa đối tượng đang chọn, không chọn đối tượng thì xóa slide; đang gõ chữ thì để trình duyệt xóa chữ
   useEffect(() => {
     const handleDeleteKey = (e: KeyboardEvent) => {
+      if (lectureRef.current?.access === 'viewer') return
       if (e.key !== 'Delete' || e.isComposing) return
       const target = e.target as HTMLElement | null
       const isTyping =
@@ -1168,7 +1186,9 @@ export const EditorPage = ({
     const updatedLecture: Lecture = {
       ...lecture,
       theme: themeId,
-      slides: lecture.slides.map((s) => syncSlideWithTheme(s, themeId))
+      slides: lecture.slides.map((s) =>
+        syncSlideWithTheme(s, themeId, lecture.theme)
+      )
     }
     mutateLecture(updatedLecture)
     showToast(`Đã đổi giao diện thành "${themePreset.name}"`, 'success')
@@ -1282,11 +1302,14 @@ export const EditorPage = ({
         return
       }
       const copy = structuredClone(current.slides[sourceIndex])
+      const copiedId = `slide-${crypto.randomUUID()}`
       copy.components = getSlideComponents(copy, current.theme).map((comp) => ({
         ...comp,
-        id: `comp-${crypto.randomUUID()}`
+        id: comp.id.includes(copy.id)
+          ? comp.id.replaceAll(copy.id, copiedId)
+          : `${comp.type === 'shape' ? 'shape' : 'comp'}-${crypto.randomUUID()}`
       }))
-      copy.id = `slide-${crypto.randomUUID()}`
+      copy.id = copiedId
       const slides = [...current.slides]
       slides.splice(sourceIndex + 1, 0, copy)
       mutateLecture({ ...current, slides })
@@ -2080,6 +2103,15 @@ export const EditorPage = ({
     )
   }
 
+  if (lecture.access === 'viewer')
+    return (
+      <ReadOnlyLectureViewer
+        lecture={lecture}
+        index={activeSlideIndex}
+        onSelect={setActiveSlideIndex}
+      />
+    )
+
   return (
     <div className='flex h-screen flex-col overflow-hidden bg-brand-paper'>
       <ConfirmDialog
@@ -2129,6 +2161,12 @@ export const EditorPage = ({
           if (blocker.state === 'blocked') blocker.reset()
         }}
       />
+      {shareOpen && (
+        <LectureShareDialog
+          lectureId={lecture._id}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
       {/* 1. HEADER CANVA */}
       <EditorHeader
         title={lecture.title}
@@ -2142,6 +2180,11 @@ export const EditorPage = ({
         onManualSave={handleManualSave}
         onOpenExport={() => setIsExportModalOpen(true)}
         onOpenOutline={() => setIsOutlineModalOpen(true)}
+        onOpenShare={
+          lecture.userId === useAuthStore.getState().user?.id
+            ? () => setShareOpen(true)
+            : undefined
+        }
         onPresent={() => void handlePresent()}
         saveStatus={saveStatus}
         countdown={countdown}
@@ -2319,13 +2362,22 @@ export const EditorPage = ({
       <ConfirmDialog
         open={pendingDraft !== null}
         title='Phát hiện dữ liệu chưa đồng bộ'
-        message='Trình duyệt còn lưu bản chỉnh sửa chưa đồng bộ. Khôi phục sẽ dùng bản nháp để thay thế nội dung hiện tại trên máy chủ sau khi lưu; Bỏ qua sẽ giữ dữ liệu máy chủ. Bạn muốn dùng bản nào?'
-        confirmLabel='Khôi phục'
+        message={`Bản nháp lưu lúc ${draftSavedAt ? new Date(draftSavedAt).toLocaleString('vi-VN') : 'không rõ'}, dựa trên phiên bản ${pendingDraft?.revision ?? 'không rõ'}. Máy chủ: phiên bản ${lecture.revision ?? 0}, cập nhật ${new Date(lecture.updatedAt).toLocaleString('vi-VN')}. ${confirmDraftOverwrite ? 'CẢNH BÁO: Máy chủ đã thay đổi từ khi tạo bản nháp. Tiếp tục sẽ ghi đè và có thể làm mất thay đổi mới. Xác nhận ghi đè?' : 'Khôi phục sẽ thay thế dữ liệu máy chủ bằng bản nháp; Bỏ qua sẽ giữ dữ liệu máy chủ.'}`}
+        confirmLabel={confirmDraftOverwrite ? 'Xác nhận ghi đè' : 'Khôi phục'}
         cancelLabel='Bỏ qua'
         onConfirm={() => {
           if (pendingDraft) {
+            if (
+              !confirmDraftOverwrite &&
+              (pendingDraft.revision === undefined ||
+                pendingDraft.revision !== lecture.revision)
+            ) {
+              setConfirmDraftOverwrite(true)
+              return
+            }
             const restored = {
               ...pendingDraft,
+              access: lecture.access,
               revision: lecture.revision ?? 0,
               updatedAt: lecture.updatedAt,
               aiChatHistory: lecture.aiChatHistory

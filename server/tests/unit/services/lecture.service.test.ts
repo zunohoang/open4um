@@ -518,7 +518,10 @@ describe('lecture.service unit tests', () => {
   // SRS UC025 (Bảng 2.26)
   describe('duplicateLecture', () => {
     it('tạo bản sao độc lập giữ nguyên theme, dàn ý và thêm hậu tố " - Copy"', async () => {
-      const outline = { title: 'TS', sections: [{ heading: 'A', bullets: [] }] }
+      const outline = {
+        title: 'TS',
+        sections: [{ heading: 'A', bullets: [] }]
+      }
       mockLectureFindOne.mockResolvedValue({
         _id: LECTURE_ID,
         userId: 'user-1',
@@ -530,7 +533,15 @@ describe('lecture.service unit tests', () => {
         contextSummary: 'tóm tắt',
         sourceMaterial: '',
         deletedAt: null,
-        slides: [{ id: 's1', components: [{ id: 'c1', type: 'title' }] }]
+        slides: [
+          {
+            id: 's1',
+            components: [
+              { id: 'c1', type: 'title' },
+              { id: 'title-s1', type: 'title', content: 'Template title' }
+            ]
+          }
+        ]
       })
       mockLectureCreate.mockImplementation(async (doc: unknown) => doc)
 
@@ -542,6 +553,7 @@ describe('lecture.service unit tests', () => {
       expect(copy.folderId).toBe('folder-1')
       expect(copy.slides[0].id).not.toBe('s1')
       expect(copy.slides[0].components[0].id).not.toBe('c1')
+      expect(copy.slides[0].components[1].id).toBe(`title-${copy.slides[0].id}`)
     })
   })
 
@@ -876,7 +888,18 @@ describe('lecture.service unit tests', () => {
       expect(mockLectureFindOneAndUpdate).toHaveBeenCalledWith(
         {
           _id: LECTURE_ID,
-          userId: 'user-1',
+          $and: [
+            {
+              $or: [
+                { userId: 'user-1' },
+                {
+                  sharedWith: {
+                    $elemMatch: { userId: 'user-1', role: 'editor' }
+                  }
+                }
+              ]
+            }
+          ],
           deletedAt: null,
           updatedAt: undefined,
           'aiChatHistory.0': { $exists: false },
