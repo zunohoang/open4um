@@ -31,6 +31,7 @@ export const ExportModal = ({
   const [isExporting, setIsExporting] = useState(false)
   const [progressMessage, setProgressMessage] = useState<string | null>(null)
   const [captureSlide, setCaptureSlide] = useState<Slide | null>(null)
+  const [captureWidth, setCaptureWidth] = useState(EXPORT_WIDTH)
   const [captureTheme, setCaptureTheme] = useState<string | undefined>()
   const captureRef = useRef<HTMLDivElement>(null)
   const fontEmbedCssRef = useRef(new Map<string, Promise<string>>())
@@ -64,7 +65,12 @@ export const ExportModal = ({
     theme?: string
   ) => {
     const { toPng, getFontEmbedCSS } = await import('html-to-image')
+    const editorCanvas = document.querySelector<HTMLElement>(
+      '[data-slide-editor-canvas]'
+    )
+    const layoutWidth = editorCanvas?.clientWidth || 960
     flushSync(() => {
+      setCaptureWidth(layoutWidth)
       setCaptureSlide(slide)
       setCaptureTheme(theme)
     })
@@ -109,6 +115,10 @@ export const ExportModal = ({
     if (node.textContent?.trim() && !embedded.includes('data:'))
       throw new Error('Không thể nhúng phông chữ của slide')
     return toPng(node, {
+      width: layoutWidth,
+      height: (layoutWidth * 9) / 16,
+      canvasWidth: EXPORT_WIDTH,
+      canvasHeight: EXPORT_HEIGHT,
       pixelRatio,
       cacheBust: true,
       fontEmbedCSS: embedded
@@ -305,7 +315,7 @@ export const ExportModal = ({
           <SlideView
             slide={captureSlide}
             lectureTheme={captureTheme}
-            style={{ width: EXPORT_WIDTH, height: EXPORT_HEIGHT }}
+            style={{ width: captureWidth, height: (captureWidth * 9) / 16 }}
           />
         )}
       </div>
