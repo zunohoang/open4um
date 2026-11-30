@@ -286,3 +286,59 @@ export const applySlideColorPatch = (
     : originalSlide.components
   return { ...originalSlide, ...patch, components }
 }
+
+/** Retain user objects and formatting when rebuilding an edited slide. */
+export const preserveSlideComponents = (
+  originalSlide: Record<string, unknown>,
+  generated: unknown[]
+): unknown[] => {
+  const originals = Array.isArray(originalSlide.components)
+    ? (originalSlide.components as Record<string, unknown>[])
+    : []
+  const byId = new Map(originals.map((component) => [component.id, component]))
+  const result = generated.map((value) => {
+    const component = value as Record<string, unknown>
+    const original = byId.get(component.id)
+    if (!original) return component
+    const merged = { ...component }
+    for (const key of [
+      'x',
+      'y',
+      'width',
+      'height',
+      'rotation',
+      'zIndex',
+      'fontSize',
+      'fontFamily',
+      'fontWeight',
+      'fontStyle',
+      'textDecoration',
+      'textAlign',
+      'textCase',
+      'color',
+      'fillColor',
+      'borderColor',
+      'borderWidth',
+      'borderRadius'
+    ]) {
+      if (original[key] !== undefined) merged[key] = original[key]
+    }
+    if (
+      original.content === component.content &&
+      Array.isArray(original.textFormats)
+    ) {
+      merged.textFormats = structuredClone(original.textFormats)
+    }
+    return original.type === 'image' ? { ...original } : merged
+  })
+  const ids = new Set(result.map((component) => component.id))
+  for (const component of originals) {
+    if (
+      !ids.has(component.id) &&
+      (component.type === 'image' ||
+        /^(comp-|shape-)/.test(String(component.id)))
+    )
+      result.push({ ...component })
+  }
+  return result
+}

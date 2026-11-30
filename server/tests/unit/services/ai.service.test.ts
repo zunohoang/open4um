@@ -178,7 +178,10 @@ describe('ai.service chatAndProposeSlideEdit', () => {
       expect(result.action).toBe('UPDATE_SLIDE')
       expect(result.targetSlideIndex).toBe(3)
       expect(result.proposals).toEqual([
-        expect.objectContaining({ action: 'UPDATE_SLIDE', targetSlideIndex: 3 })
+        expect.objectContaining({
+          action: 'UPDATE_SLIDE',
+          targetSlideIndex: 3
+        })
       ])
     }
   )
@@ -279,4 +282,24 @@ describe('ai.service chatAndProposeSlideEdit', () => {
       )
     })
   })
+})
+
+describe('source material prompt', () => {
+  it.each(['NGUON-TXT-TEST', ''])(
+    'forwards nonempty source material: %s',
+    async (sourceMaterial) => {
+      mockGenerateContent.mockReset().mockResolvedValue({
+        text: JSON.stringify({ reply: 'Hello', action: 'CHAT_ONLY' })
+      })
+      await chatAndProposeSlideEdit('Chỉ trả lời: xin chào', {
+        presentationTitle: 'Test',
+        totalSlides: 1,
+        currentSlideIndex: 0,
+        sourceMaterial
+      })
+      const prompt = mockGenerateContent.mock.calls[0][0].contents as string
+      if (sourceMaterial) expect(prompt).toContain(sourceMaterial)
+      else expect(prompt).not.toContain('## 6.')
+    }
+  )
 })

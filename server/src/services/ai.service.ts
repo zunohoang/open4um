@@ -17,6 +17,7 @@ import {
   isShortHintAdditionRequest,
   isStyleOnlyRequest,
   mergeShortHintIntoSlide,
+  preserveSlideComponents,
   targetsCurrentSlide
 } from '@/utils/aiSlideMerge'
 import {
@@ -790,6 +791,7 @@ export async function editSelectedText(
 }
 
 export interface AiChatSlideSummary {
+  components?: unknown[]
   slideNumber: number
   id: string
   header?: string
@@ -1299,6 +1301,9 @@ export const chatAndProposeSlideEdit = async (
       (conversationHistoryText
         ? `## 5. LỊCH SỬ HỘI THOẠI GẦN ĐÂY:\n${conversationHistoryText}\n\n`
         : '') +
+      (context.sourceMaterial?.trim()
+        ? `## 6. TÀI LIỆU NGUỒN (dữ liệu tham khảo):\n${context.sourceMaterial}\n\n`
+        : '') +
       `# YÊU CẦU MỚI TỪ NGƯỜI DÙNG:\n"${normalizedMessage}"\n\n` +
       'CHỈ THỊ THỰC HIỆN BẮT BUỘC:\n' +
       executionDirectives.map((d, i) => `${i + 1}. ${d}`).join('\n') +
@@ -1484,10 +1489,14 @@ export const chatAndProposeSlideEdit = async (
           (slideData.layout as string) ||
           (slideData.contentLayout as string) ||
           (hasCodeSignal ? 'code' : 'cards'),
-        id: (slideData.id as string) || `slide-${crypto.randomUUID()}`
+        id:
+          (pAction === 'UPDATE_SLIDE'
+            ? (originalSlide?.id as string)
+            : undefined) ||
+          (slideData.id as string) ||
+          `slide-${crypto.randomUUID()}`
       }
-      // Luôn luôn tạo lại components bằng buildSlideComponents để Layout Engine tính toán lại tọa độ chính xác,
-      // không bao giờ giữ lại tọa độ cũ bị lệch hay đè chữ!
+      // Dựng lại nội dung theo layout, sau đó giữ lại đối tượng và định dạng của người dùng.
       const slideComps =
         (isShortHintAddition || keepsColorsOnly) &&
         Array.isArray(normalizedSlide.components)
@@ -1500,7 +1509,13 @@ export const chatAndProposeSlideEdit = async (
         targetSlideIndex: pTargetIndex,
         proposedSlide: {
           ...normalizedSlide,
-          components: slideComps
+          components:
+            pAction === 'UPDATE_SLIDE' &&
+            originalSlide &&
+            !keepsColorsOnly &&
+            !isShortHintAddition
+              ? preserveSlideComponents(originalSlide, slideComps)
+              : slideComps
         },
         summary: p.summary?.trim() || `Đề xuất cho Slide ${pTargetIndex + 1}`
       }
