@@ -36,10 +36,14 @@ interface SlideCanvasProps {
 const SNAP_THRESHOLD = 1.5
 
 // SRS UC012 bước 5: hút mép trái/giữa/phải của đối tượng về mép và tâm slide (đơn vị %)
-const snapAxis = (start: number, size: number) => {
-  for (const target of [0, 50, 100]) {
+const snapAxis = (start: number, size: number, targets: number[] = []) => {
+  for (const target of [0, 50, 100, ...targets]) {
     for (const offset of [0, size / 2, size]) {
-      if (Math.abs(start + offset - target) <= SNAP_THRESHOLD) {
+      if (
+        target - offset >= 0 &&
+        target - offset + size <= 100 &&
+        Math.abs(start + offset - target) <= SNAP_THRESHOLD
+      ) {
         return { value: target - offset, guide: target }
       }
     }
@@ -105,6 +109,7 @@ export const SlideCanvas = ({
 
   // Quản lý trạng thái kéo thả di chuyển, co giãn hoặc xoay phần tử
   const [dragState, setDragState] = useState<{
+    targets?: { x: number[]; y: number[] }
     type: 'move' | 'resize' | 'rotate'
     handle?: 'nw' | 'ne' | 'se' | 'sw' | 'n' | 's' | 'e' | 'w' | 'rotate'
     compId: string
@@ -141,6 +146,29 @@ export const SlideCanvas = ({
 
     setDragState({
       type: 'move',
+      targets: components
+        .filter((other) => other.id !== comp.id)
+        .reduce(
+          (targets, other) => {
+            const element = canvas?.querySelector<HTMLElement>(
+              `[data-component-id='${CSS.escape(other.id)}']`
+            )
+            const width =
+              other.width ??
+              (canvas?.clientWidth && element
+                ? (element.offsetWidth / canvas.clientWidth) * 100
+                : 0)
+            const height =
+              other.height ??
+              (canvas?.clientHeight && element
+                ? (element.offsetHeight / canvas.clientHeight) * 100
+                : 0)
+            targets.x.push(other.x, other.x + width / 2, other.x + width)
+            targets.y.push(other.y, other.y + height / 2, other.y + height)
+            return targets
+          },
+          { x: [] as number[], y: [] as number[] }
+        ),
       compId: comp.id,
       startX: e.clientX,
       startY: e.clientY,
@@ -331,8 +359,16 @@ export const SlideCanvas = ({
             )
           )
         )
-        const snapX = snapAxis(rawX, dragState.initialWidth)
-        const snapY = snapAxis(rawY, dragState.initialHeight)
+        const snapX = snapAxis(
+          rawX,
+          dragState.initialWidth,
+          dragState.targets?.x
+        )
+        const snapY = snapAxis(
+          rawY,
+          dragState.initialHeight,
+          dragState.targets?.y
+        )
         setSnapGuides((previous) =>
           previous?.v === snapX.guide && previous?.h === snapY.guide
             ? previous
@@ -451,7 +487,8 @@ export const SlideCanvas = ({
         : comp.fillColor || theme.cardBackground
     const stroke = comp.borderColor || theme.cardBorder
     const strokeW = comp.borderWidth ?? 0
-    const radius = comp.borderRadius ?? 0
+    const radius =
+      comp.borderRadius ?? (comp.shapeType === 'rounded-rect' ? 16 : 0)
 
     switch (shapeType) {
       case 'circle':
@@ -518,7 +555,7 @@ export const SlideCanvas = ({
                 strokeW > 0
                   ? `${slideLength(strokeW)} solid ${stroke}`
                   : 'none',
-              borderRadius: slideLength(radius || 16)
+              borderRadius: slideLength(radius)
             }}
           />
         )
@@ -552,6 +589,7 @@ export const SlideCanvas = ({
       {/* Khung Canvas tỷ lệ chuẩn 16:9 phong cách Canva */}
       <div
         ref={canvasRef}
+        data-slide-editor-canvas='true'
         style={{
           backgroundColor: activeSlideData?.backgroundColor || theme.background,
           color: theme.textPrimary,

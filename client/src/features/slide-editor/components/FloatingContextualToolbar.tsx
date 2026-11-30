@@ -21,7 +21,14 @@ import {
   Type,
   Underline
 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject
+} from 'react'
+import { createPortal } from 'react-dom'
 import { COLOR_PALETTES, FONT_OPTIONS } from '../constants/theme-options'
 import { useToast } from '@/components/ui/Toast'
 import {
@@ -46,6 +53,7 @@ const BORDER_WIDTHS = [0, 1, 2, 4, 8]
 const BORDER_RADII = [0, 4, 8, 16, 9999]
 
 interface ColorPickerModalProps {
+  anchorRef: RefObject<HTMLDivElement | null>
   title: string
   currentColor: string
   onChange: (color: string) => void
@@ -57,11 +65,46 @@ const ColorPickerModal = ({
   title,
   currentColor,
   onChange,
-  allowTransparent = false
+  allowTransparent = false,
+  onClose,
+  anchorRef
 }: ColorPickerModalProps) => {
   const [customHex, setCustomHex] = useState(
     currentColor.startsWith('#') ? currentColor : '#173c39'
   )
+
+  useEffect(() => {
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [onClose])
+  const popupRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const position = () => {
+      const anchor = anchorRef.current?.getBoundingClientRect()
+      const popup = popupRef.current
+      if (!anchor || !popup) return
+      const left = Math.max(
+        8,
+        Math.min(anchor.left, window.innerWidth - popup.offsetWidth - 8)
+      )
+      const top = Math.max(
+        8,
+        Math.min(anchor.bottom + 8, window.innerHeight - popup.offsetHeight - 8)
+      )
+      popup.style.left = `${left}px`
+      popup.style.top = `${top}px`
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [anchorRef])
 
   const handleApplyHex = (val: string) => {
     setCustomHex(val)
@@ -70,8 +113,13 @@ const ColorPickerModal = ({
     }
   }
 
-  return (
-    <div className='absolute left-0 top-9 z-50 flex w-72 flex-col gap-2.5 rounded-xl border border-stone-200 bg-white p-3 shadow-2xl backdrop-blur-md'>
+  return createPortal(
+    <div
+      ref={popupRef}
+      data-selection-tools
+      data-color-picker
+      className='fixed z-[100] flex w-72 flex-col gap-2.5 rounded-xl border border-stone-200 bg-white p-3 shadow-2xl backdrop-blur-md'
+    >
       <div className='flex items-center justify-between border-b border-stone-100 pb-1.5'>
         <span className='text-xs font-bold text-stone-800'>{title}</span>
         {allowTransparent && (
@@ -142,7 +190,8 @@ const ColorPickerModal = ({
           />
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   )
 }
 
@@ -166,6 +215,8 @@ export const FloatingContextualToolbar = ({
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       const target = e.target as Node
+      if (target instanceof Element && target.closest('[data-color-picker]'))
+        return
       if (colorPickerRef.current && !colorPickerRef.current.contains(target)) {
         setIsColorPickerOpen(false)
       }
@@ -311,7 +362,9 @@ export const FloatingContextualToolbar = ({
     const fillColor = selectedComponent.fillColor || '#c45b3f'
     const borderColor = selectedComponent.borderColor || '#173c39'
     const borderWidth = selectedComponent.borderWidth ?? 0
-    const borderRadius = selectedComponent.borderRadius ?? 0
+    const borderRadius =
+      selectedComponent.borderRadius ??
+      (selectedComponent.shapeType === 'rounded-rect' ? 16 : 0)
     const currentWidth = selectedComponent.width ?? 30
     const currentHeight = selectedComponent.height ?? 20
 
@@ -390,6 +443,7 @@ export const FloatingContextualToolbar = ({
 
           {isFillPickerOpen && (
             <ColorPickerModal
+              anchorRef={fillPickerRef}
               title='Màu nền hình khối'
               currentColor={fillColor}
               onChange={(color) => onUpdateComponent({ fillColor: color })}
@@ -419,6 +473,7 @@ export const FloatingContextualToolbar = ({
 
           {isBorderColorPickerOpen && (
             <ColorPickerModal
+              anchorRef={borderPickerRef}
               title='Màu đường viền'
               currentColor={borderColor}
               onChange={(color) => onUpdateComponent({ borderColor: color })}
@@ -606,6 +661,14 @@ export const FloatingContextualToolbar = ({
 
   // SRS UC010 6a: cỡ chữ không hợp lệ -> dùng cỡ hợp lệ gần nhất và cảnh báo
   const commitFontSize = (input: HTMLInputElement) => {
+    if (
+      input.validity.badInput ||
+      (input.value.trim() && !Number.isFinite(Number(input.value)))
+    ) {
+      input.value = String(currentFontSize)
+      showToast('Cỡ chữ không hợp lệ. Đã giữ cỡ chữ trước đó.', 'info')
+      return
+    }
     const enteredValue = input.value.trim()
       ? Number(input.value)
       : DEFAULT_FONT_SIZE
@@ -687,7 +750,19 @@ export const FloatingContextualToolbar = ({
           min={MIN_FONT_SIZE}
           max={MAX_FONT_SIZE}
           onBlur={(e) => commitFontSize(e.target)}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur()
+            if (
+              !e.ctrlKey &&
+              !e.metaKey &&
+              !e.altKey &&
+              e.key.length === 1 &&
+              !/[0-9]/.test(e.key)
+            ) {
+              e.preventDefault()
+              showToast('Cỡ chữ chỉ chấp nhận chữ số.', 'info')
+            }
+          }}
           className='h-7 w-9 border-y border-stone-200 text-center font-mono text-xs font-bold text-stone-800 outline-none'
           title='Nhập cỡ chữ'
         />
@@ -726,6 +801,7 @@ export const FloatingContextualToolbar = ({
 
         {isColorPickerOpen && (
           <ColorPickerModal
+            anchorRef={colorPickerRef}
             title='Bảng màu chữ'
             currentColor={selectedComponent.color || '#173c39'}
             onChange={(color) => onUpdateComponent({ color })}

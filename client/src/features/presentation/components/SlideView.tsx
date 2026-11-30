@@ -32,7 +32,8 @@ export const SlideView = ({ slide, lectureTheme, style }: SlideViewProps) => {
         : comp.fillColor || theme.cardBackground
     const stroke = comp.borderColor || theme.cardBorder
     const strokeW = comp.borderWidth ?? 0
-    const radius = comp.borderRadius ?? 0
+    const radius =
+      comp.borderRadius ?? (comp.shapeType === 'rounded-rect' ? 16 : 0)
 
     switch (shapeType) {
       case 'circle':
@@ -99,7 +100,7 @@ export const SlideView = ({ slide, lectureTheme, style }: SlideViewProps) => {
                 strokeW > 0
                   ? `${slideLength(strokeW)} solid ${stroke}`
                   : 'none',
-              borderRadius: slideLength(radius || 16)
+              borderRadius: slideLength(radius)
             }}
           />
         )

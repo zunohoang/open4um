@@ -56,8 +56,8 @@ export const FONT_OPTIONS: FontOption[] = [
   },
   {
     key: 'cinzel',
-    name: 'Cinzel (Cổ điển quyền lực)',
-    fontFamily: '"Cinzel Variable", "Be Vietnam Pro", serif',
+    name: 'Lora (Cổ điển)',
+    fontFamily: '"Lora Variable", "Be Vietnam Pro", serif',
     category: 'serif'
   },
   {
@@ -74,8 +74,8 @@ export const FONT_OPTIONS: FontOption[] = [
   },
   {
     key: 'handwriting',
-    name: 'Caveat (Bút lông)',
-    fontFamily: '"Caveat Variable", "Be Vietnam Pro", cursive',
+    name: 'Dancing Script (Bút lông)',
+    fontFamily: '"Dancing Script Variable", "Be Vietnam Pro", cursive',
     category: 'handwriting'
   },
   {
@@ -104,6 +104,9 @@ export const FONT_MAP: Record<string, string> = Object.fromEntries(
     ]
   })
 )
+
+FONT_MAP.Cinzel = FONT_MAP.cinzel
+FONT_MAP.Caveat = FONT_MAP.handwriting
 
 export interface SlideTheme {
   id: string

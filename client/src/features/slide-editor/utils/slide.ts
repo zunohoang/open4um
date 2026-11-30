@@ -1261,13 +1261,21 @@ export const getSlideComponents = (
 /**
  * Đồng bộ màu sắc và font chữ của các component theo Theme mới
  */
-export const syncSlideWithTheme = (slide: Slide, themeId: string): Slide => {
+export const syncSlideWithTheme = (
+  slide: Slide,
+  themeId: string,
+  previousThemeId?: string
+): Slide => {
   const theme = getThemeById(themeId)
+  const previous = getThemeById(slide.theme || previousThemeId)
   if (!slide.components || slide.components.length === 0) {
     return { ...slide, theme: themeId }
   }
 
-  const updatedComps = slide.components.map((comp) => {
+  const applyTheme = (
+    comp: SlideComponent,
+    theme: ReturnType<typeof getThemeById>
+  ): SlideComponent => {
     if (comp.type === 'title') {
       return {
         ...comp,
@@ -1339,7 +1347,17 @@ export const syncSlideWithTheme = (slide: Slide, themeId: string): Slide => {
           : theme.bodyFont
       }
     }
-    return comp
+    return { ...comp }
+  }
+  const updatedComps = slide.components.map((original) => {
+    const updated = applyTheme(original, theme)
+    const oldDefaults = applyTheme(original, previous)
+    for (const key of ['color', 'fillColor', 'borderColor'] as const) {
+      const color = original[key]
+      if (color && color.toLowerCase() !== oldDefaults[key]?.toLowerCase())
+        updated[key] = color
+    }
+    return updated
   })
 
   return {

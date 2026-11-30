@@ -16,9 +16,11 @@ export const SourceMaterialModal = ({
   onSave
 }: SourceMaterialModalProps) => {
   const [content, setContent] = useState(sourceMaterial)
+  const [limitMessage, setLimitMessage] = useState('')
 
   useEffect(() => {
     setContent(sourceMaterial)
+    setLimitMessage('')
   }, [sourceMaterial, open])
 
   const handleSave = () => {
@@ -50,16 +52,43 @@ export const SourceMaterialModal = ({
             rows={8}
             value={content}
             maxLength={10000}
+            onPaste={(e) => {
+              const input = e.currentTarget
+              const pasted = e.clipboardData.getData('text')
+              const available =
+                10000 -
+                (content.length - (input.selectionEnd - input.selectionStart))
+              if (pasted.length > available) {
+                e.preventDefault()
+                setContent(
+                  content.slice(0, input.selectionStart) +
+                    pasted.slice(0, available) +
+                    content.slice(input.selectionEnd)
+                )
+                setLimitMessage(
+                  `Tài liệu vượt quá 10.000 ký tự; đã cắt ${pasted.length - available} ký tự thừa.`
+                )
+              } else setLimitMessage('')
+            }}
             onChange={(e) => setContent(e.target.value)}
             placeholder='Ví dụ: Đề cương chi tiết, nội dung trích từ tài liệu giảng dạy...'
             className='w-full resize-none rounded-lg border border-stone-300 p-3 text-xs leading-relaxed outline-none transition focus:border-brand-rust focus:ring-1 focus:ring-brand-rust'
           />
           <div className='mt-1 flex justify-between text-[11px] text-stone-400'>
-            <span>{content.length} ký tự</span>
+            <span
+              className={content.length === 10000 ? 'text-red-600' : undefined}
+            >
+              {content.length}/10.000 ký tự
+            </span>
             <span>Tối đa 10,000 ký tự</span>
           </div>
         </div>
 
+        {limitMessage && (
+          <p role='alert' className='text-xs text-red-600'>
+            {limitMessage}
+          </p>
+        )}
         <div className='flex items-center justify-end gap-2 pt-2 border-t border-stone-200'>
           {sourceMaterial && (
             <button

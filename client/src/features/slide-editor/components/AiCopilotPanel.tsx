@@ -20,7 +20,11 @@ import {
   X
 } from 'lucide-react'
 import { useState, useRef, useEffect, useLayoutEffect } from 'react'
-import { useEditorStore, type AiSlideProposalItem } from '../store/editor.store'
+import {
+  createWelcomeMessages,
+  useEditorStore,
+  type AiSlideProposalItem
+} from '../store/editor.store'
 import type { Slide } from '@/lib/types'
 import { AiDataNotice } from '@/components/ui/AiDataNotice'
 import { useToast } from '@/components/ui/Toast'
@@ -350,7 +354,10 @@ export const AiCopilotPanel = ({
         ref={chatHistoryRef}
         className='flex-1 overflow-y-auto p-4 space-y-3.5 custom-scrollbar'
       >
-        {aiMessages.map((msg) => {
+        {[
+          ...createWelcomeMessages(),
+          ...aiMessages.filter((message) => message.id !== 'welcome-msg')
+        ].map((msg) => {
           const isUser = msg.role === 'user'
           const hasBatchProposals = Boolean(
             msg.proposals &&
@@ -947,6 +954,7 @@ export const AiCopilotPanel = ({
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault()
                 void handleSubmit()

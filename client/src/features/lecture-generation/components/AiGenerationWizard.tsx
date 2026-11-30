@@ -26,8 +26,6 @@ interface ChatEntry {
 }
 
 // Cỡ chữ mặc định mà bộ dựng slide áp dụng cho mọi pattern (utils/slide.ts)
-const TITLE_FONT_SIZE = 44
-const BODY_FONT_SIZE = 15
 
 const fontName = (key: string) =>
   FONT_OPTIONS.find((f) => f.key === key)?.name ?? key
@@ -240,6 +238,7 @@ export const AiGenerationWizard = ({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault()
                     void handleSend()
@@ -361,6 +360,8 @@ export const AiGenerationWizard = ({
                             autoGrow(e.target)
                           }}
                           onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing || e.keyCode === 229)
+                              return
                             if (e.key === 'Enter' && !e.shiftKey) {
                               e.preventDefault()
                               updateBullets(secIdx, (bullets) => [
@@ -509,8 +510,7 @@ export const AiGenerationWizard = ({
                     <div>
                       <dt className='inline font-semibold'>Cỡ chữ: </dt>
                       <dd className='inline'>
-                        Tiêu đề {TITLE_FONT_SIZE}px · Nội dung {BODY_FONT_SIZE}
-                        px
+                        Cỡ chữ tự điều chỉnh theo nội dung và bố cục
                       </dd>
                     </div>
                     <div className='flex items-center gap-1'>

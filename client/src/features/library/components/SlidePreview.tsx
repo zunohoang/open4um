@@ -140,7 +140,8 @@ const SlidePreviewContent: React.FC<SlidePreviewProps> = ({
         : comp.fillColor || theme.cardBackground
     const stroke = comp.borderColor || theme.cardBorder
     const strokeW = comp.borderWidth ?? 0
-    const radius = comp.borderRadius ?? 0
+    const radius =
+      comp.borderRadius ?? (comp.shapeType === 'rounded-rect' ? 16 : 0)
     const shapeType = comp.shapeType || 'rectangle'
 
     const cx = x + w / 2
@@ -204,7 +205,7 @@ const SlidePreviewContent: React.FC<SlidePreviewProps> = ({
             y={y}
             width={w}
             height={h}
-            rx={radius || 16}
+            rx={radius}
             fill={fill}
             stroke={strokeW > 0 ? stroke : 'none'}
             strokeWidth={strokeW}
