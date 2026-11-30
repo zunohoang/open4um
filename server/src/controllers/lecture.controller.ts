@@ -1,3 +1,4 @@
+import { getLectureAccess } from '@/utils/lectureAccess'
 import { asyncHandler } from '@/utils/asyncHandler'
 import { ok, okPaginated } from '@/utils/response'
 import * as lectureService from '@/services/lecture.service'
@@ -84,7 +85,10 @@ export const getLecture = asyncHandler(async (req, res) => {
     req.user.id,
     String(req.params.id)
   )
-  ok(res, lecture)
+  const result = lecture.toObject()
+  const { sharedWith: _shares, ...visible } = result
+  void _shares
+  ok(res, { ...visible, access: getLectureAccess(lecture, req.user.id) })
 })
 
 export const updateLecture = asyncHandler(async (req, res) => {
@@ -164,4 +168,35 @@ export const aiChat = asyncHandler(async (req, res) => {
 export const uploadImage = asyncHandler(async (req, res) => {
   const result = await lectureService.uploadImage(req.user.id, req.body.dataUrl)
   ok(res, result, 201)
+})
+
+export const listSharedLectures = asyncHandler(async (req, res) => {
+  ok(res, await lectureService.listSharedLectures(req.user.id))
+})
+export const listLectureShares = asyncHandler(async (req, res) => {
+  ok(
+    res,
+    await lectureService.listLectureShares(req.user.id, String(req.params.id))
+  )
+})
+export const shareLecture = asyncHandler(async (req, res) => {
+  ok(
+    res,
+    await lectureService.shareLecture(
+      req.user.id,
+      String(req.params.id),
+      req.body.email,
+      req.body.role
+    )
+  )
+})
+export const removeLectureShare = asyncHandler(async (req, res) => {
+  ok(
+    res,
+    await lectureService.removeLectureShare(
+      req.user.id,
+      String(req.params.id),
+      String(req.params.userId)
+    )
+  )
 })

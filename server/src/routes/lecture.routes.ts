@@ -9,6 +9,7 @@ import {
   updateLectureSchema,
   autosaveLectureSchema,
   aiChatSchema,
+  shareLectureSchema,
   uploadImageSchema
 } from '@/validators/lecture.validator'
 
@@ -37,6 +38,17 @@ lectureRouter.post(
   '/blank',
   validate(createBlankLectureSchema),
   lectureController.createBlankLecture
+)
+lectureRouter.get('/shared-with-me', lectureController.listSharedLectures)
+lectureRouter.get('/:id/shares', lectureController.listLectureShares)
+lectureRouter.post(
+  '/:id/shares',
+  validate(shareLectureSchema),
+  lectureController.shareLecture
+)
+lectureRouter.delete(
+  '/:id/shares/:userId',
+  lectureController.removeLectureShare
 )
 lectureRouter.get('/:id', lectureController.getLecture)
 lectureRouter.patch(

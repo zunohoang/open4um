@@ -7,6 +7,7 @@ import { ConfirmDialog } from '@/components/ui/ConfirmDialog'
 import { Pagination } from '@/components/ui/Pagination'
 import { useToast } from '@/components/ui'
 import { ExportModal } from '@/features/export/components/ExportModal'
+import { SharedLectures } from './SharedLectures'
 import { SlidePreview } from './SlidePreview'
 import type { Folder, LectureSummary } from '@/lib/types'
 
@@ -624,6 +625,7 @@ export const LibraryPage = ({ viewMode }: LibraryPageProps) => {
         </p>
       </div>
 
+      {activeViewMode !== 'trash' && <SharedLectures />}
       {/* DANH SÁCH THƯ MỤC THEO DẠNG DANH SÁCH HÌNH CHỮ NHẬT XẾP NGANG TRÊN CÙNG */}
       {activeViewMode !== 'trash' && (
         <div className='mb-7'>

@@ -7,6 +7,7 @@ import {
   Loader2,
   Play,
   Redo2,
+  Share2,
   Sparkles,
   Undo2
 } from 'lucide-react'
@@ -26,6 +27,7 @@ interface EditorHeaderProps {
   onManualSave: () => void
   onOpenExport: () => void
   onOpenOutline?: () => void
+  onOpenShare?: () => void
   onPresent: () => void
   saveStatus: SaveStatus
   countdown: number | null
@@ -42,6 +44,7 @@ export const EditorHeader = ({
   onManualSave,
   onOpenExport,
   onOpenOutline,
+  onOpenShare,
   onPresent,
   saveStatus,
   countdown,
@@ -224,6 +227,19 @@ export const EditorHeader = ({
           >
             <ListTree size={14} />
             <span className='hidden md:inline'>Dàn ý</span>
+          </button>
+        )}
+
+        {onOpenShare && (
+          <button
+            type='button'
+            onClick={onOpenShare}
+            className='flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-stone-300 transition hover:bg-emerald-900/40 hover:text-white cursor-pointer'
+            title='Chia sẻ bài giảng'
+            aria-label='Chia sẻ bài giảng'
+          >
+            <Share2 size={14} />
+            <span className='hidden md:inline'>Chia sẻ</span>
           </button>
         )}
 

@@ -152,6 +152,7 @@ export interface Slide {
 }
 
 export interface Lecture {
+  access?: 'owner' | 'editor' | 'viewer'
   _id: string
   userId: string
   folderId: string | null
