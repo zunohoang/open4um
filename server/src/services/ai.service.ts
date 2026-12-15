@@ -75,7 +75,7 @@ type GenerateContentParams = Parameters<
 // 529: Claude báo quá tải.
 const RETRYABLE_AI_STATUS = new Set([408, 429, 500, 502, 503, 504, 529])
 /** Số lần gọi tối đa cho mỗi model (lần đầu + thử lại). */
-export const AI_ATTEMPTS_PER_MODEL = 2
+export const AI_ATTEMPTS_PER_MODEL = 1
 const AI_RETRY_DELAY_MS = Math.min(
   1500,
   Math.floor(env.AI_REQUEST_TIMEOUT_MS / 4)
